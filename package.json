@@ -1,6 +1,6 @@
 {
   "name": "dsh-go-voice-studio",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": false,
   "description": "Turn txt / md / docx files into natural-sounding MP3 audio from the dsh-go phone app. | 在 dsh-go 手机 App 里把 txt / md / docx 文件合成成自然的 MP3 音频。",
   "keywords": [
@@ -28,7 +28,7 @@
     }
   },
   "engines": {
-    "dsh": ">=0.2.1-rc.2 <0.3.0-0"
+    "dsh": ">=0.2.1-rc.2 <0.3.0-0 || >=0.3.0-alpha.1 <0.4.0-0"
   },
   "dshGo": {
     "v": 1,
