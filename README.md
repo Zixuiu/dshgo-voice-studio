@@ -1,45 +1,15 @@
 # 语音工坊 · dsh-go Voice Studio
 
-在 dsh-go 手机 App 里把 **txt / md / docx** 文件合成为 MP3 音频，存到手机上随时听。
+在 dsh-go 手机 App 里把 **txt / md / docx** 文件合成为带内嵌字幕的 MP3 音频，存到手机上随时听。
 
-A dsh-go native plugin that turns **txt / md / docx** files into MP3 audio you can play anywhere.
+A dsh-go native plugin that turns **txt / md / docx** files into MP3 audio with embedded lyrics.
 
-## 这是什么
-
-dsh-go 是运行在 Android 手机上的 DeepSeek Harness。这个插件给它加一个「语音工坊」面板：选一个文档，几秒钟后得到一段可以直接用系统播放器收听的 MP3。
-
-和 App 自带的「朗读」不同，**朗读只在 App 里播放，不留文件**；这里产出的是真实音频文件，退出 App、换播放器、传到别处都行。
-
-## 安装
-
-从 npm 装到 dsh-go 的当前主机：
-
-```sh
-dsh plugin --profile web add dsh-go-voice-studio
-```
-
-也可以直接从 GitHub 装：
-
-```sh
-git clone https://github.com/Zixuiu/dsh-go-voice-studio.git
-dsh plugin --profile web add ./dsh-go-voice-studio
-```
-
-或在 dsh-go 的插件市场里搜索 `dsh-go-voice-studio`。
-
-装好后重启引擎（App 里 `设置 › 引擎 › 重启`），输入框上方会出现「语音工坊」胶囊。
-
-卸载：
-
-```sh
-dsh plugin --profile web remove dsh-go-voice-studio
-```
-
-## 用法
+## 用法 / How to use
 
 1. 输入框上方点「**语音工坊**」胶囊
-2. 点「**选文件合成**」，从系统文件选择器里选一个 txt 或 docx
-3. 进度条实时显示合成进度，完成后提示文件名
+2. 点「**选文件**」，从系统文件选择器里选一个 txt 或 docx
+3. 点「**开始导出**」，进度条实时显示合成进度
+4. 完成后得到带字幕的 `.mp3` 和同名 `.lrc`
 
 音频保存在（按顺序取第一个可写的位置）：
 
@@ -47,38 +17,37 @@ dsh plugin --profile web remove dsh-go-voice-studio
 - `~/Downloads/DSH-Go/朗读/`
 - `~/workspace/朗读/`
 
-## 音色
+## 字幕 / Lyrics
 
-内置 6 个中文音色：云希（男·阳光）、云健（男·沉稳）、晓晓（女·温暖）、晓伊（女·活泼）、晓北（女·东北）、晓妮（女·陕西）。
+每次导出会自动写入两种字幕：
 
-默认云希、语速 +3%。
+- **MP3 内嵌字幕**：ID3v2.4 `USLT` 保存完整原文，`SYLT` 保存逐句同步时间戳；不会重新编码音频。
+- **同名 LRC 文件**：和 MP3 放在一起，兼容只读取外挂歌词的播放器。
 
-## 依赖
+旧 MP3 不会自动补字幕，需要用新版本重新导出一次。不同播放器读取内嵌歌词的方式不同；如果播放器不显示 `USLT`，请确认它同时支持旁边的 `.lrc` 文件。
+
+## 音色 / Voices
+
+内置 6 个中文音色（云希、云健、晓晓、晓伊、晓北、晓妮），默认云希、语速 +3%。
+
+## 依赖 / Requirements
 
 - 主机上的 `python3`
 - Python 包 `edge-tts`
 
 插件会自检；缺少 `edge-tts` 时面板里会出现「安装合成引擎」按钮，点一下即装。
 
-> **注意**：合成使用微软 Edge 的在线语音服务，文字会发送到该服务。它不是稳定的公开 API，可能限流或变更。
+合成使用微软 Edge 的在线语音服务，文字会发送到该服务。
 
-## 速度
+## 格式说明 / Format notes
 
-按约 120 字切段、24 路并发请求。实测数据：
+- **docx**：只读正文段落；页眉、页脚、脚注、批注和文本框里的文字不读。表格文字按行读出。
+- 文件名沿用原文件名，同一文件名重复合成会覆盖；同名 `.lrc` 也会一起更新。
 
-| 输入 | 用时 |
-|---|---|
-| docx 69 字 | 3.2 s |
-| docx 2809 字 | 6.4 s |
-| txt 4479 字 | 4.2 s |
+## 速度 / Speed
 
-早期版本单段 380 字、并发 4，同样 4479 字要 **3 分 48 秒**。瓶颈是每次请求约 1.3 秒的固定开销：请求数少、开销全暴露；缩短分段并提高并发后，开销被摊薄。
+按约 120 字切段、24 路并发请求，数千字的文档通常几秒完成。
 
-## 格式说明
-
-- **docx**：只读正文段落。页眉、页脚、脚注、批注和文本框里的文字不读；表格文字按行读出。
-- 文件名沿用原文件名，同名重复合成会覆盖。
-
-## 许可
+## 许可 / License
 
 MIT
