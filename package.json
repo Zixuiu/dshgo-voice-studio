@@ -1,8 +1,8 @@
 {
   "name": "dsh-go-voice-studio",
-  "version": "0.2.0",
+  "version": "0.2.3",
   "private": false,
-  "description": "Turn txt / md / docx files into natural-sounding MP3 audio from the dsh-go phone app. | 在 dsh-go 手机 App 里把 txt / md / docx 文件合成成自然的 MP3 音频。",
+  "description": "Turn txt / md / docx files into natural-sounding MP3 audio with embedded lyrics from the dsh-go phone app. | 在 dsh-go 手机 App 里把 txt / md / docx 文件合成成带内嵌字幕的 MP3 音频。",
   "keywords": [
     "dsh",
     "dsh-plugin",
@@ -12,7 +12,10 @@
     "tts",
     "text-to-speech",
     "audio",
-    "docx"
+    "docx",
+    "lyrics",
+    "lrc",
+    "id3"
   ],
   "license": "MIT",
   "author": "",
@@ -40,9 +43,7 @@
     "capabilities": [
       "files"
     ],
-    "wants": [
-      "draft"
-    ],
+    "wants": [],
     "contributes": {
       "composer.actions": [
         {
@@ -72,10 +73,11 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Zixuiu/dsh-go-voice-studio.git"
+    "url": "git+https://github.com/ccch1mneyyy/dsh-Go.git",
+    "directory": "plugins/dsh-go-voice-studio"
   },
-  "homepage": "https://github.com/Zixuiu/dsh-go-voice-studio#readme",
-  "bugs": {
-    "url": "https://github.com/Zixuiu/dsh-go-voice-studio/issues"
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org",
+    "access": "public"
   }
 }

@@ -15,6 +15,8 @@ import zipfile
 
 import edge_tts
 
+from lyrics import clean_timed_lines, write_lrc, write_tagged_mp3
+
 # 单段目标长度。实测：段越短请求越多，但每段合成快得多，
 # 整体明显更快（2500 字：120 字/段约 3 秒，380 字/段要 11 秒）。
 CHUNK_CHARS = 120
@@ -25,6 +27,12 @@ MIN_CHUNK = 30
 # 并发请求数。单次请求固定开销约 1.3 秒，靠并发把它摊薄：
 # 实测 4479 字，并发 8 → 8.4 秒，16 → 4.6 秒，24 → 3.4 秒，再高收益很小。
 CONCURRENCY = 24
+
+# edge-tts 当前输出固定为 24 kHz / 48 kbps 单声道 MP3。
+# 用字节数换算每段时长，便于把各段的句子时间戳拼成整篇时间轴。
+MP3_BITRATE_BPS = 48_000
+# edge-tts 边界时间单位是 100 纳秒 tick。
+TICKS_PER_SECOND = 10_000_000
 
 
 # ---------------------------------------------------------------- 文本读取
@@ -192,11 +200,28 @@ async def main():
     state = {"done": 0}
 
     async def render(index, chunk):
-        """第 index 段合成到 pieces[index]；失败重试三次。"""
+        """第 index 段合成到 pieces[index]；同时收集逐句时间戳；失败重试三次。"""
         last = None
         for attempt in range(3):
             try:
-                await edge_tts.Communicate(chunk, voice, rate=rate).save(pieces[index])
+                boundaries = []
+                communicate = edge_tts.Communicate(
+                    chunk,
+                    voice,
+                    rate=rate,
+                    boundary="SentenceBoundary",
+                )
+                with open(pieces[index], "wb") as piece_file:
+                    async for part in communicate.stream():
+                        if part.get("type") == "audio":
+                            piece_file.write(part.get("data") or b"")
+                        elif part.get("type") == "SentenceBoundary":
+                            boundaries.append(
+                                {
+                                    "text": str(part.get("text") or ""),
+                                    "offset": int(part.get("offset") or 0),
+                                }
+                            )
                 async with lock:
                     state["done"] += 1
                     write_progress(
@@ -206,7 +231,7 @@ async def main():
                         total=total,
                         chars=len(text),
                     )
-                return None
+                return {"boundaries": boundaries}
             except Exception as exc:  # noqa: BLE001
                 last = exc
                 await asyncio.sleep(1.2 * (attempt + 1))
@@ -219,29 +244,79 @@ async def main():
             async with sem:
                 return await render(index, chunk)
 
-        errors = await asyncio.gather(*(worker(i, c) for i, c in enumerate(chunks)))
-        for i, err in enumerate(errors):
-            if err is not None:
+        results = await asyncio.gather(*(worker(i, c) for i, c in enumerate(chunks)))
+        for i, result in enumerate(results):
+            if not isinstance(result, dict):
                 write_progress(
                     progress_path,
                     stage="error",
                     done=state["done"],
                     total=total,
-                    message=f"第 {i + 1} 段没合成成功：{type(err).__name__}",
+                    message=f"第 {i + 1} 段没合成成功：{type(result).__name__}",
                 )
                 return 3
 
+        # 把每段的句子边界换算成整篇时间轴。没有边界时退回按段显示。
+        timed_lines = []
+        cursor_ms = 0
+        for i, chunk in enumerate(chunks):
+            boundaries = results[i].get("boundaries") or []
+            if boundaries:
+                for boundary in boundaries:
+                    offset_ms = round(
+                        int(boundary.get("offset") or 0)
+                        * 1000
+                        / TICKS_PER_SECOND
+                    )
+                    timed_lines.append(
+                        (str(boundary.get("text") or chunk), cursor_ms + offset_ms)
+                    )
+            else:
+                timed_lines.append((chunk, cursor_ms))
+
+            piece_bytes = os.path.getsize(pieces[i])
+            cursor_ms += round(piece_bytes * 8 * 1000 / MP3_BITRATE_BPS)
+        timed_lines = clean_timed_lines(timed_lines)
+
         # MP3 帧可以直接二进制拼接，不必重编码。
+        # 先拼原始音频，再在前面写 ID3 歌词标签，避免重新压缩。
+        tmp_raw = dst + ".audio.part"
         tmp_dst = dst + ".part"
-        with open(tmp_dst, "wb") as out:
-            for piece in pieces:
-                with open(piece, "rb") as pf:
-                    while True:
-                        buf = pf.read(1 << 20)
-                        if not buf:
-                            break
-                        out.write(buf)
-        os.replace(tmp_dst, dst)
+        lrc_path = os.path.splitext(dst)[0] + ".lrc"
+        title = os.path.splitext(os.path.basename(dst))[0]
+        try:
+            with open(tmp_raw, "wb") as out:
+                for piece in pieces:
+                    with open(piece, "rb") as pf:
+                        while True:
+                            buf = pf.read(1 << 20)
+                            if not buf:
+                                break
+                            out.write(buf)
+
+            write_tagged_mp3(
+                tmp_raw,
+                tmp_dst,
+                title=title,
+                artist=voice,
+                lyrics=text,
+                timed_lines=timed_lines,
+            )
+            try:
+                write_lrc(lrc_path, title, timed_lines)
+            except OSError:
+                # 外挂 LRC 只是兼容兜底；即使文件系统不允许单独写，
+                # MP3 里的 USLT / SYLT 歌词仍然有效。
+                lrc_path = ""
+
+            os.replace(tmp_dst, dst)
+        finally:
+            for temp_path in (tmp_raw, tmp_dst):
+                try:
+                    os.unlink(temp_path)
+                except OSError:
+                    pass
+
         write_progress(
             progress_path,
             stage="done",
@@ -249,6 +324,8 @@ async def main():
             total=total,
             chars=len(text),
             bytes=os.path.getsize(dst),
+            lyric_lines=len(timed_lines),
+            lrc=lrc_path,
         )
         return 0
     finally:
